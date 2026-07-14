@@ -48,6 +48,7 @@ if (!builder.Environment.IsDevelopment())
 
 var postgres = builder.AddPostgres("postgres").WithDataVolume("post-postgres-data").WithPgWeb();
 var postDb = postgres.AddDatabase("postDb");
+var statDb = postgres.AddDatabase("statDb");
 
 var rabbitMq = builder
     .AddRabbitMQ("messaging")
@@ -102,6 +103,29 @@ var searchService = builder
     })
     .WithJasperFxCommands();
 
+var statService = builder
+    .AddProject<StatsService>("stat-service")
+    .WithReference(statDb)
+    .WithReference(rabbitMq)
+    .WaitFor(statDb)
+    .WaitFor(rabbitMq)
+    .PublishAsDockerComposeService(
+        (_, service) =>
+        {
+            service.Name = "stat-service";
+        }
+    )
+    .WithContainerRegistry(registry)
+    .WithContainerBuildOptions(context =>
+    {
+        context.TargetPlatform = ContainerTargetPlatform.LinuxArm64;
+    })
+    .WithImagePushOptions(context =>
+    {
+        context.Options.RemoteImageTag = "latest";
+    })
+    .WithJasperFxCommands();
+
 var gateway = builder
     .AddYarp("gateway")
     .WithHostPort(8001)
@@ -109,6 +133,7 @@ var gateway = builder
     {
         yarp.AddRoute("/posts/{**catch-all}", postService);
         yarp.AddRoute("/search/{**catch-all}", searchService);
+        yarp.AddRoute("/stats/{**catch-all}", statService);
     })
     .WithExternalHttpEndpoints();
 
